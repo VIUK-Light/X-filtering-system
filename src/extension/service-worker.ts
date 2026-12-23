@@ -38,21 +38,31 @@ function reportRuleError(error: unknown): void {
   console.error("SafeSearch 4 could not update local URL rules.", error);
 }
 
+// Keep the read/build/update transaction serial across every event. Each
+// queued refresh reads the browser's current rules and the latest storage,
+// rather than removing IDs captured before a preceding refresh finished.
+let refreshQueue: Promise<void> = Promise.resolve();
+
+function scheduleDNRRefresh(): void {
+  // Catch within the chain so a failed update does not block later refreshes.
+  refreshQueue = refreshQueue.then(refreshDNRRules).catch(reportRuleError);
+}
+
 function reportOptionsPageError(error: unknown): void {
   console.error("SafeSearch 4 could not open settings.", error);
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  void refreshDNRRules().catch(reportRuleError);
+  scheduleDNRRefresh();
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void refreshDNRRules().catch(reportRuleError);
+  scheduleDNRRefresh();
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && SITE_RULES_KEY in changes) {
-    void refreshDNRRules().catch(reportRuleError);
+    scheduleDNRRefresh();
   }
 });
 
